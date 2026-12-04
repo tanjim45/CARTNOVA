@@ -4,17 +4,62 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/cart_provider.dart';
+import '../../checkout/providers/delivery_charge_provider.dart';
 
 class CartScreen extends ConsumerWidget {
   const CartScreen({super.key});
-
-  static const double deliveryCharge = 60.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cartItems = ref.watch(cartProvider);
     final cartNotifier = ref.read(cartProvider.notifier);
+    final deliveryChargeState = ref.watch(deliveryChargeProvider);
     final colors = Theme.of(context).colorScheme;
+
+    if (cartItems.isNotEmpty && deliveryChargeState.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('My Cart')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (cartItems.isNotEmpty && deliveryChargeState.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('My Cart')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.cloud_off_outlined, size: 55),
+                const SizedBox(height: 16),
+                const Text(
+                  'Could not load delivery charge.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  deliveryChargeState.error.toString(),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 18),
+                FilledButton.icon(
+                  onPressed: () {
+                    ref.invalidate(deliveryChargeProvider);
+                  },
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final deliveryCharge = deliveryChargeState.valueOrNull ?? 0.0;
 
     final subtotal = cartNotifier.subtotal;
     final total = subtotal + deliveryCharge;
@@ -59,8 +104,7 @@ class CartScreen extends ConsumerWidget {
                 final cartList = ListView.separated(
                   padding: EdgeInsets.all(isWide ? 24 : 16),
                   itemCount: cartItems.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: 15),
+                  separatorBuilder: (_, _) => const SizedBox(height: 15),
                   itemBuilder: (context, index) {
                     final item = cartItems[index];
                     final product = item.product;
@@ -95,12 +139,10 @@ class CartScreen extends ConsumerWidget {
                   deliveryCharge: deliveryCharge,
                   total: total,
                   onCheckout: () {
-                      context.push('/checkout');
-                    },
-                  onClearCart: () => _confirmClearCart(
-                    context,
-                    cartNotifier.clearCart,
-                  ),
+                    context.push('/checkout');
+                  },
+                  onClearCart: () =>
+                      _confirmClearCart(context, cartNotifier.clearCart),
                 );
 
                 if (isWide) {
@@ -110,19 +152,11 @@ class CartScreen extends ConsumerWidget {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            flex: 7,
-                            child: cartList,
-                          ),
+                          Expanded(flex: 7, child: cartList),
                           Expanded(
                             flex: 4,
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                0,
-                                24,
-                                24,
-                                24,
-                              ),
+                              padding: const EdgeInsets.fromLTRB(0, 24, 24, 24),
                               child: summary,
                             ),
                           ),
@@ -140,9 +174,7 @@ class CartScreen extends ConsumerWidget {
                         color: colors.surface,
                         border: Border(
                           top: BorderSide(
-                            color: colors.outlineVariant.withValues(
-                              alpha: 0.5,
-                            ),
+                            color: colors.outlineVariant.withValues(alpha: 0.5),
                           ),
                         ),
                       ),
@@ -169,9 +201,9 @@ class CartScreen extends ConsumerWidget {
       await action();
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
       }
     }
   }
@@ -209,9 +241,9 @@ class CartScreen extends ConsumerWidget {
                   }
 
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(e.toString())),
-                    );
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(e.toString())));
                   }
                 }
               },
@@ -257,9 +289,9 @@ class CartScreen extends ConsumerWidget {
                   }
 
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(e.toString())),
-                    );
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(e.toString())));
                   }
                 }
               },
@@ -409,10 +441,7 @@ class _CartItemCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    _QuantityButton(
-                      icon: Icons.add_rounded,
-                      onTap: onIncrease,
-                    ),
+                    _QuantityButton(icon: Icons.add_rounded, onTap: onIncrease),
                     const Spacer(),
                     Flexible(
                       child: Text(
@@ -439,10 +468,7 @@ class _QuantityButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
 
-  const _QuantityButton({
-    required this.icon,
-    required this.onTap,
-  });
+  const _QuantityButton({required this.icon, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -457,11 +483,7 @@ class _QuantityButton extends StatelessWidget {
         child: SizedBox(
           width: 32,
           height: 32,
-          child: Icon(
-            icon,
-            size: 17,
-            color: colors.onPrimaryContainer,
-          ),
+          child: Icon(icon, size: 17, color: colors.onPrimaryContainer),
         ),
       ),
     );
@@ -494,34 +516,23 @@ class _OrderSummary extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.5),
-        ),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(
-                Icons.receipt_long_rounded,
-                color: colors.primary,
-              ),
+              Icon(Icons.receipt_long_rounded, color: colors.primary),
               const SizedBox(width: 10),
               const Text(
                 'Order Summary',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                ),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
               ),
             ],
           ),
           const SizedBox(height: 22),
-          _SummaryRow(
-            title: 'Total Items',
-            value: '$itemCount',
-          ),
+          _SummaryRow(title: 'Total Items', value: '$itemCount'),
           const SizedBox(height: 15),
           _SummaryRow(
             title: 'Subtotal',
@@ -583,10 +594,7 @@ class _OrderSummary extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 'Secure checkout experience',
-                style: TextStyle(
-                  color: colors.secondary,
-                  fontSize: 11,
-                ),
+                style: TextStyle(color: colors.secondary, fontSize: 11),
               ),
             ],
           ),
@@ -666,19 +674,13 @@ class _EmptyCart extends StatelessWidget {
             const SizedBox(height: 25),
             const Text(
               'Your Cart is Empty',
-              style: TextStyle(
-                fontSize: 25,
-                fontWeight: FontWeight.w900,
-              ),
+              style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900),
             ),
             const SizedBox(height: 10),
             Text(
               'Discover something you love and add it to your cart.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                color: colors.secondary,
-                height: 1.6,
-              ),
+              style: TextStyle(color: colors.secondary, height: 1.6),
             ),
           ],
         ),

@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cartnova_app/features/cart/providers/cart_provider.dart';
 import 'package:cartnova_app/features/checkout/providers/address_provider.dart';
 import 'package:cartnova_app/features/checkout/providers/order_provider.dart';
+import 'package:cartnova_app/features/checkout/providers/delivery_charge_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,8 +21,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _addressController = TextEditingController();
-
-  static const double deliveryCharge = 60.0;
 
   String _selectedPaymentMethod = 'Cash on Delivery';
 
@@ -78,6 +77,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
     final cartItems = ref.watch(cartProvider);
     final checkoutState = ref.watch(checkoutProvider);
+    final deliveryChargeState = ref.watch(deliveryChargeProvider);
 
     final colors = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
@@ -123,6 +123,57 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       );
     }
 
+    // Wait for the admin-controlled delivery charge.
+    if (deliveryChargeState.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Checkout')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    // Show retry option if delivery charge cannot be loaded.
+    if (deliveryChargeState.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Checkout')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 48,
+                  color: colors.error,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Could not load delivery charge.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  deliveryChargeState.error.toString(),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: colors.secondary),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () {
+                    ref.invalidate(deliveryChargeProvider);
+                  },
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final deliveryCharge = deliveryChargeState.value!;
+
     final subtotal = cartItems.fold<double>(
       0,
       (total, item) => total + item.totalPrice,
@@ -149,6 +200,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           final summarySection = _buildOrderSummary(
             cartItems: cartItems,
             subtotal: subtotal,
+            deliveryCharge: deliveryCharge,
             total: total,
             colors: colors,
           );
@@ -481,6 +533,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   Widget _buildOrderSummary({
     required List<dynamic> cartItems,
     required double subtotal,
+    required double deliveryCharge,
     required double total,
     required ColorScheme colors,
   }) {

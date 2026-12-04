@@ -1,4 +1,3 @@
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../cart/providers/cart_provider.dart';
 import '../providers/checkout_provider.dart';
 import '../providers/order_provider.dart';
+import '../providers/delivery_charge_provider.dart';
 
 class ReviewOrderScreen extends ConsumerStatefulWidget {
   const ReviewOrderScreen({
@@ -23,13 +23,10 @@ class ReviewOrderScreen extends ConsumerStatefulWidget {
   final String paymentMethod;
 
   @override
-  ConsumerState<ReviewOrderScreen> createState() =>
-      _ReviewOrderScreenState();
+  ConsumerState<ReviewOrderScreen> createState() => _ReviewOrderScreenState();
 }
 
 class _ReviewOrderScreenState extends ConsumerState<ReviewOrderScreen> {
-  static const double deliveryCharge = 60.0;
-
   bool _isConfirming = false;
 
   Future<void> _confirmOrder() async {
@@ -41,7 +38,9 @@ class _ReviewOrderScreenState extends ConsumerState<ReviewOrderScreen> {
 
     try {
       // Only this button sends the order request to Laravel.
-      await ref.read(checkoutProvider.notifier).placeOrder(
+      await ref
+          .read(checkoutProvider.notifier)
+          .placeOrder(
             customerName: widget.customerName,
             phone: widget.phone,
             address: widget.address,
@@ -83,14 +82,8 @@ class _ReviewOrderScreenState extends ConsumerState<ReviewOrderScreen> {
   @override
   Widget build(BuildContext context) {
     final cartItems = ref.watch(cartProvider);
+    final deliveryChargeState = ref.watch(deliveryChargeProvider);
     final colors = Theme.of(context).colorScheme;
-
-    final subtotal = cartItems.fold<double>(
-      0,
-      (total, item) => total + item.totalPrice,
-    );
-
-    final total = subtotal + deliveryCharge;
 
     if (cartItems.isEmpty) {
       return Scaffold(
@@ -99,17 +92,11 @@ class _ReviewOrderScreenState extends ConsumerState<ReviewOrderScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(
-                Icons.shopping_cart_outlined,
-                size: 65,
-              ),
+              const Icon(Icons.shopping_cart_outlined, size: 65),
               const SizedBox(height: 16),
               const Text(
                 'Your cart is empty.',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 16),
               FilledButton(
@@ -121,6 +108,69 @@ class _ReviewOrderScreenState extends ConsumerState<ReviewOrderScreen> {
         ),
       );
     }
+
+    // Wait for the latest delivery charge from backend.
+    if (deliveryChargeState.isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Review Order')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    // Do not allow order confirmation without a valid delivery charge.
+    if (deliveryChargeState.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Review Order')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 48,
+                  color: colors.error,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Could not load delivery charge.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  deliveryChargeState.error.toString(),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: colors.secondary),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () {
+                    ref.invalidate(deliveryChargeProvider);
+                  },
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: () => context.pop(),
+                  child: const Text('Back to Checkout'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final deliveryCharge = deliveryChargeState.value!;
+
+    final subtotal = cartItems.fold<double>(
+      0,
+      (total, item) => total + item.totalPrice,
+    );
+
+    final total = subtotal + deliveryCharge;
 
     return Scaffold(
       appBar: AppBar(
@@ -188,10 +238,7 @@ class _ReviewOrderScreenState extends ConsumerState<ReviewOrderScreen> {
                         label: 'Full Name',
                         value: widget.customerName,
                       ),
-                      _DetailRow(
-                        label: 'Phone Number',
-                        value: widget.phone,
-                      ),
+                      _DetailRow(label: 'Phone Number', value: widget.phone),
                       _DetailRow(
                         label: 'Delivery Address',
                         value: widget.address,
@@ -339,15 +386,11 @@ class _ReviewOrderScreenState extends ConsumerState<ReviewOrderScreen> {
                         ? const SizedBox(
                             width: 20,
                             height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                            ),
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.check_circle_outline_rounded),
                     label: Text(
-                      _isConfirming
-                          ? 'Placing Your Order...'
-                          : 'Confirm Order',
+                      _isConfirming ? 'Placing Your Order...' : 'Confirm Order',
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w900,
@@ -367,9 +410,7 @@ class _ReviewOrderScreenState extends ConsumerState<ReviewOrderScreen> {
                   width: double.infinity,
                   height: 52,
                   child: OutlinedButton.icon(
-                    onPressed: _isConfirming
-                        ? null
-                        : () => context.pop(),
+                    onPressed: _isConfirming ? null : () => context.pop(),
                     icon: const Icon(Icons.arrow_back_rounded),
                     label: const Text('Back to Checkout'),
                   ),
@@ -406,9 +447,7 @@ class _ReviewCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.5),
-        ),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -435,10 +474,7 @@ class _ReviewCard extends StatelessWidget {
 }
 
 class _DetailRow extends StatelessWidget {
-  const _DetailRow({
-    required this.label,
-    required this.value,
-  });
+  const _DetailRow({required this.label, required this.value});
 
   final String label;
   final String value;
@@ -452,20 +488,11 @@ class _DetailRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: colors.secondary,
-              fontSize: 12,
-            ),
-          ),
+          Text(label, style: TextStyle(color: colors.secondary, fontSize: 12)),
           const SizedBox(height: 4),
           Text(
             value,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 14,
-            ),
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
           ),
         ],
       ),
